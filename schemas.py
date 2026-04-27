@@ -1,0 +1,51 @@
+from pydantic import BaseModel, Field, model_validator
+from typing import Literal, TypedDict, Annotated
+from langgraph.graph import StateGraph,START, END,add_messages
+
+class ClassificationSchema (BaseModel):
+    category:str
+    subcategory: str
+    material: str | None = None
+
+class JudgementOutput (BaseModel):
+    semantic_accuracy: bool
+    reason: str = Field (min_length=5, max_length=200)
+    confidence: float = Field (ge=0.0, le=1.0)
+    error_type: Literal [
+        "wrong_category",
+        "wrong_subcategory",
+        "ambiguous",
+        "missing_information"
+    ] | None = None
+
+    @model_validator(mode='after')
+    def check_error_type(self):
+        if not self.semantic_accuracy and self.error_type is None:
+            raise ValueError("error_type must be provided when semantic_accuracy is False")
+    
+        if self.semantic_accuracy and self.error_type is not None:
+            raise ValueError("error_type must be None when semantic_accuracy is True")
+        
+        return self
+
+class Retry_Payload (TypedDict):
+    raw_input: list
+    previous_output: str
+    failure_reason: str
+    error_type: str
+
+#Stategraph
+class State (TypedDict):
+    raw_input: str
+    classification_output: dict
+    judgement_output: dict
+    validation_error: str
+    
+    hitl_review: Annotated[list, add_messages]
+    valid_outputs: Annotated[list, add_messages]
+    attempts: Annotated [list, add_messages]
+    retry_count: int
+    retry_payload: Annotated[dict, add_messages]
+
+if __name__ == '__main__':
+    main()
