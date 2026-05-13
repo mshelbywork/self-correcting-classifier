@@ -1,7 +1,12 @@
 from langgraph.graph import StateGraph, END
 from schemas import ClassificationSchema, JudgementOutput, Retry_Payload, State
+from setup import llm_setup
 
+#from setup.py
 
+evaluator_llm, generator_llm = llm_setup()
+
+#take input and generate classification
 def generation_node (state: dict) -> dict:
     query = state['raw_input']
     error = state.get('validation_error')
@@ -31,19 +36,20 @@ your job is to take a raw input and categorize based on the structured output fo
 
     return {'classification_output':response, 'raw_input': query, 'validation_error': None}
 
-
+#Does generated output follow the classification schema 
 def validation_node (state:dict) -> dict: 
     classification = state['classification_output']
     try:
-        validated = OutputSchema.model_validate(classification)
+        validated = ClassificationSchema.model_validate(classification)
         return {'classification_output':validated.model_dump(), 'validation_error': None}
     except ValueError as e:
         return {'validation_error': str(e)}
 
+#Route to generation or eval node
 def val_router (state:dict) ->str:
     if state.get('validation_error'):
-        return 'generatation_node'
-    return 'evaluation_node'
+        return 'invalid'
+    return 'valid'
 
 
 def evaluation_node (state:dict) -> dict:
@@ -94,14 +100,14 @@ def decision_router (state:dict) -> str:
         counter = len(state.get("attempts", []))
         
         
-        return 'retry', {'retry_count':counter}
+        return 'retry'
     
 
     if error_type == 'ambiguous' or error_type == 'missing_information':
         return 'flag HITL'
     
 
-    return {valid_outputs: state['classification_output']}
+    return 'accept'
 
 
 
@@ -114,14 +120,14 @@ def build_retry (state: dict) -> dict:
         "error": state.get("judgement_output", {}),
         "retry_count": state.get("retry_count", 0),
     }
-    attempts_list = state.get("attempts", [])
+    attempts_list = list(state.get("attempts", []))
     
     attempts_list.append({
     "output": state.get("classification_output"),
     "error": state.get("judgement_output"),
 })
     
-    return {'retry_payload':retry_payload, 'attempts': attempts_list }
+    return {'retry_payload':retry_payload, 'attempts': attempts_list, 'retry_count': len(attempts_list) }
 
 
 
@@ -130,9 +136,7 @@ graph = StateGraph(State)
 # Nodes
 graph.add_node("generation_node", generation_node)
 graph.add_node("validation", validation_node)
-graph.add_node("val_router", val_router)
 graph.add_node("evaluation_node", evaluation_node)
-graph.add_node("decision_router", decision_router)
 graph.add_node("retry", build_retry)
 
 # Entry point
@@ -140,11 +144,11 @@ graph.set_entry_point("generation_node")
 
 # Core flow
 graph.add_edge("generation_node", "validation")
-graph.add_edge("validation", "val_router")
+
 
 # Validation routing
 graph.add_conditional_edges(
-    "val_router",
+    "validation",
     val_router,  # function returns string labels
     {
         "valid": "evaluation_node",
@@ -153,23 +157,23 @@ graph.add_conditional_edges(
 )
 
 # Evaluation flow
-graph.add_edge("evaluation_node", "decision_router")
 
 # Decision routing
 graph.add_conditional_edges(
-    "decision_router",
+    "evaluation_node",
     decision_router,
     {
         "accept": END,
         "retry": "retry",
+        "flag HITL": END #TODO
     }
 )
 
 # Retry loops back
-graph.add_edge("retry", "evaluation_node")
+graph.add_edge("evaluation_node", "retry")
 
 # Compile
 app = graph.compile()
 
-if __name__ == '__main__':
-    app.invoke(State)
+app.invoke ({'raw_input':'Jessica Simpson Lexa Cold-Shoulder Top Black'})
+
