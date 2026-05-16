@@ -1,7 +1,5 @@
-def main ():
-    pass
+from llm_evaluator import app
 
 
-
-if __name__ == "__main__":
-    main()
+for rows in google_sheet.get({}):
+    app.ainvoke(rows)

@@ -172,8 +172,11 @@ graph.add_conditional_edges(
 # Retry loops back
 graph.add_edge("evaluation_node", "retry")
 
-# Compile
-app = graph.compile()
 
-app.invoke ({'raw_input':'Jessica Simpson Lexa Cold-Shoulder Top Black'})
 
+
+if __name__ == '__main__':
+    # Build Graph
+    app = graph.compile()
+
+    # Example input: {'raw_input':'Jessica Simpson Lexa Cold-Shoulder Top Black'}
