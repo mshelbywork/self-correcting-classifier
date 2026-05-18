@@ -1,11 +1,11 @@
 from pydantic import BaseModel, Field, model_validator
-from typing import Literal, TypedDict, Annotated
+from typing import Literal, TypedDict, Annotated, Optional
 from langgraph.graph import StateGraph,START, END,add_messages
 
 class ClassificationSchema (BaseModel):
     category:str
     subcategory: str
-    material: str | None = None
+    material: Optional[str] = None
 
 class JudgementOutput (BaseModel):
     semantic_accuracy: bool
@@ -35,7 +35,7 @@ class Retry_Payload (TypedDict):
     error_type: str
 
 #Stategraph
-class State (TypedDict):
+class AppState (TypedDict):
     raw_input: str
     classification_output: dict
     judgement_output: dict

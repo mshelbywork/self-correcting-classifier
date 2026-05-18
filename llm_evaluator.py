@@ -1,13 +1,13 @@
 from langgraph.graph import StateGraph, END
-from schemas import ClassificationSchema, JudgementOutput, Retry_Payload, State
+from schemas import ClassificationSchema, JudgementOutput, Retry_Payload, AppState
 from setup import llm_setup
 
-#from setup.py
 
+#from setup.py
 evaluator_llm, generator_llm = llm_setup()
 
 #take input and generate classification
-def generation_node (state: dict) -> dict:
+def generation_node (state: AppState) -> dict:
     query = state['raw_input']
     error = state.get('validation_error')
     if error:
@@ -29,15 +29,15 @@ your job is to take a raw input and categorize based on the structured output fo
 
 {query}
 '''
-    response = generator_llm.with_structured_output(ClassificationSchema).invoke(prompt)
-    response = response.model_dump()
+    response = generator_llm.invoke(prompt)
+    print(response.content)
     
 
 
     return {'classification_output':response, 'raw_input': query, 'validation_error': None}
 
 #Does generated output follow the classification schema 
-def validation_node (state:dict) -> dict: 
+def validation_node (state: AppState) -> dict: 
     classification = state['classification_output']
     try:
         validated = ClassificationSchema.model_validate(classification)
@@ -46,16 +46,16 @@ def validation_node (state:dict) -> dict:
         return {'validation_error': str(e)}
 
 #Route to generation or eval node
-def val_router (state:dict) ->str:
+def val_router (state: AppState) ->str:
     if state.get('validation_error'):
         return 'invalid'
     return 'valid'
 
 
-def evaluation_node (state:dict) -> dict:
+def evaluation_node (state: AppState) -> dict:
     output = state['classification_output']
     raw_input =state['raw_input']
-    if state['retry_count']:
+    if state.get("retry_count", 0) > 0:
         eval_prompt = f'''
 The previous evaluation failed.
 
@@ -87,9 +87,10 @@ Respond with:
 
 
 
-def decision_router (state:dict) -> str:
+def decision_router (state: AppState) -> str:
     error_type = state['judgement_output']['error_type']
     retry_counter = state['retry_count']
+    
 
     #couple of if's, retry counter, attempted list
     if retry_counter > 2:
@@ -111,7 +112,7 @@ def decision_router (state:dict) -> str:
 
 
 
-def build_retry (state: dict) -> dict:
+def build_retry (state: AppState) -> dict:
     retry_payload = {
         "context": {
             "input": state.get("raw_input"),
@@ -131,46 +132,43 @@ def build_retry (state: dict) -> dict:
 
 
 
-graph = StateGraph(State)
-
-# Nodes
-graph.add_node("generation_node", generation_node)
-graph.add_node("validation", validation_node)
-graph.add_node("evaluation_node", evaluation_node)
-graph.add_node("retry", build_retry)
-
-# Entry point
-graph.set_entry_point("generation_node")
-
-# Core flow
-graph.add_edge("generation_node", "validation")
+graph = StateGraph(AppState)
 
 
-# Validation routing
+
+#nodes
+graph.add_node('generation', generation_node)
+graph.add_node('validation', validation_node)
+graph.add_node('eval', evaluation_node)
+graph.add_node('retry node', build_retry)
+
+#App Start
+graph.set_entry_point ('generation')
+
+#state transportation avenues
+graph.add_edge ('generation', 'validation')
+graph.add_edge ('retry node', 'eval')
+
 graph.add_conditional_edges(
-    "validation",
-    val_router,  # function returns string labels
+    'validation',
+    val_router,
     {
-        "valid": "evaluation_node",
-        "invalid": "generation_node",
+        'valid': 'eval',
+        'invalid': 'generation'
     }
+
 )
 
-# Evaluation flow
-
-# Decision routing
 graph.add_conditional_edges(
-    "evaluation_node",
+    'eval',
     decision_router,
     {
-        "accept": END,
-        "retry": "retry",
-        "flag HITL": END #TODO
+        'accept': END,
+        'retry': 'retry node',
+        'flag HITL': END, #TODO,
     }
-)
 
-# Retry loops back
-graph.add_edge("evaluation_node", "retry")
+)
 
 
 
@@ -178,5 +176,3 @@ graph.add_edge("evaluation_node", "retry")
 if __name__ == '__main__':
     # Build Graph
     app = graph.compile()
-
-    # Example input: {'raw_input':'Jessica Simpson Lexa Cold-Shoulder Top Black'}

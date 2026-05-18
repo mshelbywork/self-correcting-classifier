@@ -17,8 +17,6 @@ def llm_setup (
 
     load_dotenv() #api key expires 5/20/26
     API_KEY = os.environ.get(api_path)
-    print(API_KEY)
-    print(type(API_KEY))
 
     if not API_KEY:
         raise EnvironmentError ('API key .env variable not found')
