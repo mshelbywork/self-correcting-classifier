@@ -11,7 +11,7 @@ def llm_setup (
         api_path: str ='GROQ_API_KEY',  
         generator_model: str = 'llama-3.1-8b-instant',
         evaluator_model: str = 'openai/gpt-oss-120b'
-):
+) -> ChatGroq:
     
 
 
@@ -33,18 +33,14 @@ def llm_setup (
         temperature = 0.8
     )
 
-
+#TODO: Add test to make sure LLMs are online
     try:
         generator_llm.invoke('test')
         
     except Exception as e:
         raise RuntimeError(f'Initialization error \n Check api expiration \n Error message: {e}')
     
+
+    
     return evaluator_llm, generator_llm
 
-
-
-if __name__ == '__main__':
-
-
-    llm_setup ()

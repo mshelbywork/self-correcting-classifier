@@ -3,3 +3,12 @@
 ./venv
 
 *__pycache__
+
+pytest.ipynb
+
+google_sheets/sheets_credentials.json
+
+logs/app.logs
+
+EvalSB.ipynb
+

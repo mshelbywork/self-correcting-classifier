@@ -1,6 +1,9 @@
 from pydantic import BaseModel, Field, model_validator
 from typing import Literal, TypedDict, Annotated, Optional
 from langgraph.graph import StateGraph,START, END,add_messages
+from logs.logging_config import logger_config
+
+logger = logger_config("app")
 
 class ClassificationSchema (BaseModel):
     category:str
@@ -36,10 +39,11 @@ class Retry_Payload (TypedDict):
 
 #Stategraph
 class AppState (TypedDict):
-    raw_input: str
+    raw_input: str #{raw_input: gold_earrings}
     classification_output: dict
     judgement_output: dict
-    validation_error: str
+    validation_error: str #validation node output
+    
     
     hitl_review: Annotated[list, add_messages]
     valid_outputs: Annotated[list, add_messages]
@@ -47,5 +51,6 @@ class AppState (TypedDict):
     retry_count: int
     retry_payload: Annotated[dict, add_messages]
 
-if __name__ == '__main__':
-    main()
+logger.info ('imported successfull')
+
+
