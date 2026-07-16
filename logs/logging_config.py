@@ -8,7 +8,7 @@ log_dir.mkdir(parents = True, exist_ok = True) #make dir and parent folders if t
 
 
 log_format = logging.Formatter (
-    "{asctime} - {levelname} - {message}",
+    "{asctime} - {filename} - {levelname} - {message}",
     datefmt="%Y-%m-%d %H:%M",
     style="{"
 )

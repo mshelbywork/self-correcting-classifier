@@ -1,8 +1,9 @@
 from langgraph.graph import StateGraph, END
+from pydantic import ValidationError
 from app.schemas import ClassificationSchema, JudgementOutput, Retry_Payload, AppState
 from app.setup import llm_setup
 from logs.logging_config import logger_config
-import asyncio, time, random
+import asyncio, random, json
 
 logger = logger_config('app')
     
@@ -13,7 +14,7 @@ evaluator_llm, generator_llm = llm_setup()
 #handle invalid classification schema
 #handle failed evaulation
 #take input and generate classification
-def generation_node (state: AppState) -> dict:
+async def generation_node (state: AppState) -> dict:
 
     logger.info("Entering generation_node")
     logger.debug("State: %s", state)
@@ -23,6 +24,8 @@ def generation_node (state: AppState) -> dict:
     error = state.get('validation_error')
     retry_payload = state.get ('retry_payload')
 
+    schema_hint = json.dumps(ClassificationSchema.model_json_schema(), indent=2)
+
     if error:
         prompt = f"""
 The previous classification failed validation.
@@ -30,7 +33,9 @@ The previous classification failed validation.
 Error:
 {error}
 
-Fix the output and return valid structured data.
+Fix the output and return valid JSON matching this schema exactly:
+{schema_hint}
+
 
 Input:
 {query}
@@ -42,6 +47,12 @@ The previous classification failed semantic evaluation.
 Judgement: {retry_payload['error']}
 Previous output: {retry_payload['context']['previous_output']}
 Correct the issue and reclassify.
+
+Return JSON only matching this schema:
+{schema_hint}
+
+Respond with JSON only. No prose, no markdown code fences.
+
 Input: {query}
 """
         
@@ -56,23 +67,28 @@ your job is to take a raw input and categorize based on the structured output fo
     #TODO: ChatGroq API bug where validated responses weren't working with structured output    
 
     #TODO: Move retry behavior into llm_setup.py
+
+    #TODO: recurisve call for ValidationError and loop for transient errors?
     last_exception = None
     for attempt in range (3):
         try: 
             logger.info("Calling generator model")
-            response = generator_llm.invoke(prompt)
+            response = await asyncio.wait_for(generator_llm.ainvoke(prompt), timeout = 20)
         except Exception as e:
             logger.exception("Generation failed (attempt %d/3)",attempt + 1,)
-            time.sleep ((3 ** attempt + 1) + random.random()) #exponential backoff + jitter
+            await asyncio.sleep ((3 ** attempt + 1) + random.random()) #exponential backoff + jitter
             last_exception = e
         else:
             logger.info("generator returned")
             logger.info('leaving generation node')
             if response is None: 
                 raise RuntimeError("LLM returned None")
-            return {'classification_output':response, 'raw_input': query, 'validation_error': None}
+            return {'classification_output':response.model_dump(), 'raw_input': query, 'validation_error': None}
     raise RuntimeError ("Evaluation node failed after 3 attempts") from last_exception
 
+
+    response = generator_llm.with_structured_output(ClassificationSchema).invoke(prompt)
+    
 
 #Does generated output follow the classification schema 
 def validation_node (state: AppState) -> dict: 
@@ -102,7 +118,7 @@ def val_router (state: AppState) ->str:
     return 'valid' 
 
 
-def evaluation_node (state: AppState) -> dict:
+async def evaluation_node (state: AppState) -> dict:
     logger.info("Entering evaluation_node")
     logger.debug("State: %s", state)
 
@@ -143,10 +159,10 @@ Respond with:
     for attempt in range (3):
         try: 
             logger.info("Calling evaluator model")
-            response = evaluator_llm.with_structured_output(JudgementOutput).invoke(eval_prompt)
+            response = await asyncio.wait_for(evaluator_llm.with_structured_output(JudgementOutput).ainvoke(eval_prompt), timeout=20)
         except Exception as e:
             logger.exception("Evaluation failed (attempt %d/3)",attempt + 1,)
-            time.sleep ((3 ** attempt + 1) + random.random()) #exponential backoff + jitter
+            await asyncio.sleep ((3 ** attempt + 1) + random.random()) #exponential backoff + jitter
             last_exception = e
         else:
             if response is None: 
