@@ -88,15 +88,16 @@ your job is to take a raw input and categorize based on the structured output fo
         
         
     #TODO: ChatGroq API bug where validated responses weren't working with structured output    
+        #Used eval_llm (openai I think) to circumvent this
 
-    #TODO: Move llm retry behavior into setup.py
+    #TODO: Move llm retry behavior into setup.py?
 
     #TODO: recurisve call for ValidationError and loop for transient errors?
     last_exception = None
     for attempt in range (3):
         try: 
             logger.info("Calling generator model")
-            response = await asyncio.wait_for(generator_llm.ainvoke(prompt), timeout = 20)
+            response = await asyncio.wait_for(evaluator_llm.with_structured_output(ClassificationSchema).ainvoke(prompt), timeout = 20)        
         except Exception as e:
             logger.exception("Generation failed (attempt %d/3)",attempt + 1,)
             await asyncio.sleep ((3 ** attempt + 1) + random.random()) #exponential backoff + jitter
@@ -110,10 +111,9 @@ your job is to take a raw input and categorize based on the structured output fo
     raise RuntimeError ("Evaluation node failed after 3 attempts") from last_exception
 
     #TODO: Add after validation node commit changes
-    response = await asyncio.wait_for(evaluator_llm.with_structured_output(ClassificationSchema).ainvoke(prompt), timeout = 20)    
 
 #Does generated output follow the classification schema 
-#async function for the sleep retries 
+#async function for the sleep backof + jitter retries 
 val_retries = RetryCounter ()
 async def validation_node (state: AppState) -> dict: 
     logger.info("Entering validation_node")
@@ -122,7 +122,7 @@ async def validation_node (state: AppState) -> dict:
 
     classification = state['classification_output']
     try:
-        validated = Classification Schema.model_validate(classification)
+        validated = ClassificationSchema.model_validate(classification)
     except ValueError as e:
         if not val_retries.has_retries_left:
             logger.info(f'Max attempts({val_retries}) exceeded')
