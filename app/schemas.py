@@ -43,6 +43,7 @@ class AppState (TypedDict):
     classification_output: dict
     judgement_output: dict
     validation_error: str #validation node output
+    validation_retry: int 
     
     
     hitl_review: Annotated[list, add_messages]

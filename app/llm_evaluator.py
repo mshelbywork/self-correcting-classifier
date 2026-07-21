@@ -11,28 +11,6 @@ logger = logger_config('app')
 #from setup.py
 evaluator_llm, generator_llm = llm_setup()
 
-#retry logic so I don't have to pass retries through AppState
-class RetryCounter:
-    def __init__ (self, max_retries=3):
-        self.attempts = 1
-        self.max_retries = max_retries
-    
-    def increment (self):
-        if self.attempts >= self.max_retries:
-            raise RuntimeError ("Max retries exceeded")
-        self.attempts += 1
-        return self.attempts
-    
-    def reset (self):
-        self.attempts = 1
-        return self.attempts
-    
-    @property
-    def has_retries_left(self):
-        return self.attempts < self.max_retries
-    
-
-
 
 #handle invalid classification schema
 #handle failed evaulation
@@ -114,27 +92,28 @@ your job is to take a raw input and categorize based on the structured output fo
 
 #Does generated output follow the classification schema 
 #async function for the sleep backof + jitter retries 
-val_retries = RetryCounter ()
+
 async def validation_node (state: AppState) -> dict: 
     logger.info("Entering validation_node")
     logger.debug("State: %s", state)
+    
 
-
+    retry_count = state.get('validation_retry', 0)
     classification = state['classification_output']
     try:
         validated = ClassificationSchema.model_validate(classification)
     except ValueError as e:
-        if not val_retries.has_retries_left:
-            logger.info(f'Max attempts({val_retries}) exceeded')
-            raise RuntimeError (f'Validation failed after {val_retries.max_retries} attempts')
+        if retry_count >= 3:
+            logger.info(f'Max attempts({retry_count}) exceeded')
+            raise RuntimeError (f'Validation failed after {retry_count} attempts')
         logger.exception (f'validation unsuccessful, attempting retry.\nError: {e}')
-        await asyncio.sleep ((2 ** val_retries.attempts) + random.random()) #exponential backoff + jitter
-        val_retries.increment()
-        return {'validation_error': str(e)}
+        await asyncio.sleep ((2 ** retry_count+1) + random.random()) #exponential backoff + jitter
+        retry_count += 1
+        return {'validation_error': str(e), 'validation_retry': retry_count}
     else:
-        logger.info (f'valiation successful after {val_retries.attempts} attempts, exiting validation node')
-        val_retries.reset ()
-        return {'classification_output':validated.model_dump(), 'validation_error': None}
+        retry_count += 1
+        logger.info (f'valiation successful after {retry_count} attempts, exiting validation node')
+        return {'classification_output':validated.model_dump(), 'validation_error': None, 'validation_retry': retry_count}
 
     
 
