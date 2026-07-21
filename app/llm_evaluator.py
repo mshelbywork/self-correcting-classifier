@@ -11,6 +11,29 @@ logger = logger_config('app')
 #from setup.py
 evaluator_llm, generator_llm = llm_setup()
 
+#retry logic so I don't have to pass retries through AppState
+class RetryCounter:
+    def __init__ (self, max_retries=3):
+        self.attempts = 1
+        self.max_retries = max_retries
+    
+    def increment (self):
+        if self.attempts >= self.max_retries:
+            raise RuntimeError ("Max retries exceeded")
+        self.attempts += 1
+        return self.attempts
+    
+    def reset (self):
+        self.attempts = 1
+        return self.attempts
+    
+    @property
+    def has_retries_left(self):
+        return self.attempts < self.max_retries
+    
+
+
+
 #handle invalid classification schema
 #handle failed evaulation
 #take input and generate classification
@@ -66,7 +89,7 @@ your job is to take a raw input and categorize based on the structured output fo
         
     #TODO: ChatGroq API bug where validated responses weren't working with structured output    
 
-    #TODO: Move retry behavior into llm_setup.py
+    #TODO: Move llm retry behavior into setup.py
 
     #TODO: recurisve call for ValidationError and loop for transient errors?
     last_exception = None
@@ -86,24 +109,31 @@ your job is to take a raw input and categorize based on the structured output fo
             return {'classification_output':response.model_dump(), 'raw_input': query, 'validation_error': None}
     raise RuntimeError ("Evaluation node failed after 3 attempts") from last_exception
 
-
-    response = generator_llm.with_structured_output(ClassificationSchema).invoke(prompt)
-    
+    #TODO: Add after validation node commit changes
+    response = await asyncio.wait_for(evaluator_llm.with_structured_output(ClassificationSchema).ainvoke(prompt), timeout = 20)    
 
 #Does generated output follow the classification schema 
-def validation_node (state: AppState) -> dict: 
+#async function for the sleep retries 
+val_retries = RetryCounter ()
+async def validation_node (state: AppState) -> dict: 
     logger.info("Entering validation_node")
     logger.debug("State: %s", state)
 
 
     classification = state['classification_output']
     try:
-        validated = ClassificationSchema.model_validate(classification)
+        validated = Classification Schema.model_validate(classification)
     except ValueError as e:
+        if not val_retries.has_retries_left:
+            logger.info(f'Max attempts({val_retries}) exceeded')
+            raise RuntimeError (f'Validation failed after {val_retries.max_retries} attempts')
         logger.exception (f'validation unsuccessful, attempting retry.\nError: {e}')
+        await asyncio.sleep ((2 ** val_retries.attempts) + random.random()) #exponential backoff + jitter
+        val_retries.increment()
         return {'validation_error': str(e)}
     else:
-        logger.info ('valiation successful, exiting validation node')
+        logger.info (f'valiation successful after {val_retries.attempts} attempts, exiting validation node')
+        val_retries.reset ()
         return {'classification_output':validated.model_dump(), 'validation_error': None}
 
     

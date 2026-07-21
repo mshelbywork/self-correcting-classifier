@@ -21,7 +21,7 @@ def logger_config (filename: str) -> logging.Logger:
     if logger.handlers:
         return logger
 
-    logger.setLevel ("INFO") #base level
+    logger.setLevel ("DEBUG") #base level
     
     console_handler = logging.StreamHandler ()
     file_handler = logging.FileHandler(log_dir/f'{filename}.logs', mode="a", encoding= "utf-8")
@@ -32,7 +32,7 @@ def logger_config (filename: str) -> logging.Logger:
 
     console_handler.setFormatter (log_format)
     file_handler.setFormatter (log_format)
-    file_handler.setLevel("WARNING") # only log warning and higher to file
+    file_handler.setLevel("INFO") # only log info and higher to .log file
 
     return logger
 
